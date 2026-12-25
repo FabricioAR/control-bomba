@@ -253,6 +253,79 @@ button {
 }
 
   
+
+
+/* Selector de dias para la programacion semanal */
+.day-selector {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 14px 0 10px;
+}
+
+.day-btn {
+  padding: 9px 5px;
+  margin: 0;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.08);
+  color: white;
+  font-size: 12px;
+  border: 1px solid rgba(255,255,255,0.12);
+}
+
+.day-btn.active-day {
+  background: #2196f3 !important;
+  border-color: #64b5f6;
+  box-shadow: 0 0 10px rgba(33,150,243,0.45);
+}
+
+.day-heading {
+  margin: 12px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.day-subtext {
+  font-size: 11px;
+  opacity: 0.7;
+  margin-top: 3px;
+}
+
+.rango-item {
+  gap: 10px;
+  margin: 8px 0;
+}
+
+.rango-item .input-group input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 480px) {
+  body {
+    height: auto;
+    min-height: 100vh;
+    align-items: flex-start;
+    padding: 12px 0;
+    box-sizing: border-box;
+  }
+  .card {
+    width: calc(100% - 24px);
+    box-sizing: border-box;
+    padding: 18px;
+  }
+}
+
+@media (min-width: 481px) and (max-height: 850px) {
+  body {
+    height: auto;
+    min-height: 100vh;
+    align-items: flex-start;
+    padding: 20px 0;
+    box-sizing: border-box;
+  }
+}
+
 </style>
 
   
@@ -300,32 +373,31 @@ button {
 <button id="autoOffBtn" onclick="desactivarAuto()">Manual</button>
 </div>
   
-  <!-- AQUÍ VA EL HORARIO -->
-<div class="row inputs-row">
-
-  <div class="input-group">
-    <label>Hora Encendido</label>
-    <input type="time" id="horaOn" onchange="verificarInputHorario()">
+  <!-- PROGRAMACION SEMANAL -->
+  <div class="day-heading">
+    Programacion de <span id="diaSeleccionadoTexto">Lunes</span>
+    <div class="day-subtext">Configura hasta 5 rangos independientes para cada dia.</div>
   </div>
 
-  <div class="input-group">
-    <label>Hora Apagado</label>
-   <input type="time" id="horaOff" onchange="verificarInputHorario()">
+  <div class="day-selector" id="diasSemana">
+    <button type="button" class="day-btn" id="dia-lunes" onclick="seleccionarDia('lunes')">Lunes</button>
+    <button type="button" class="day-btn" id="dia-martes" onclick="seleccionarDia('martes')">Martes</button>
+    <button type="button" class="day-btn" id="dia-miercoles" onclick="seleccionarDia('miercoles')">Miercoles</button>
+    <button type="button" class="day-btn" id="dia-jueves" onclick="seleccionarDia('jueves')">Jueves</button>
+    <button type="button" class="day-btn" id="dia-viernes" onclick="seleccionarDia('viernes')">Viernes</button>
+    <button type="button" class="day-btn" id="dia-sabado" onclick="seleccionarDia('sabado')">Sabado</button>
+    <button type="button" class="day-btn" id="dia-domingo" onclick="seleccionarDia('domingo')">Domingo</button>
   </div>
-
-</div>
-
 
   <div id="rangosExtras"></div>
 
-<button class="save-btn" onclick="agregarRango()">
-  ➕ Agregar Rango
-</button>
-  
+  <button class="save-btn" onclick="agregarRango()">
+    ➕ Agregar Rango
+  </button>
 
-<button class="save-btn" onclick="enviarHorario()">
-  💾 Guardar Horario
-</button>
+  <button class="save-btn" onclick="enviarHorario()">
+    💾 Guardar Horario Semanal
+  </button>
 
  <!-- GRÁFICA --> 
   <canvas id="estadoChart" height="120"></canvas>
@@ -356,6 +428,25 @@ let startOnTime = null;
 let inicioBomba = 0;
 
 let modoAutomaticoUI = true;
+
+const DIAS_SEMANA = [
+  { key: "lunes", label: "Lunes" },
+  { key: "martes", label: "Martes" },
+  { key: "miercoles", label: "Miercoles" },
+  { key: "jueves", label: "Jueves" },
+  { key: "viernes", label: "Viernes" },
+  { key: "sabado", label: "Sabado" },
+  { key: "domingo", label: "Domingo" }
+];
+
+function obtenerDiaActual() {
+  const dia = new Date().getDay(); // domingo=0
+  return dia === 0 ? "domingo" : DIAS_SEMANA[dia - 1].key;
+}
+
+let diaSeleccionado = obtenerDiaActual();
+let horariosSemana = crearSemanaVacia();
+let totalRangos = 1;
 
 
 function updateClock() {
@@ -396,11 +487,9 @@ actualizarModoUI();
 
 // 🔄 Restaurar todos los horarios al abrir la aplicación
 window.addEventListener("load", () => {
-
   cargarHorariosGuardados();
-
+  renderizarDiaSeleccionado();
   verificarInputHorario();
-
 });
   
 
@@ -443,8 +532,20 @@ client.on("connect", function () {
   mqttLed.classList.remove("red");
   mqttLed.classList.add("green");
 
-  // Ahora solo escuchamos UN topic
+  // Ahora solo escuchamos UN topic de estado
   client.subscribe("bomba/data");
+
+  // Si el usuario guardo un horario sin conexion, enviarlo al reconectar.
+  const horarioPendiente = localStorage.getItem("horarioPendienteEnvio");
+  const horarioGuardado = localStorage.getItem("horariosSemana");
+  if (horarioPendiente === "true" && horarioGuardado) {
+    client.publish("bomba/horario", horarioGuardado, { qos: 1 }, function (error) {
+      if (!error) {
+        localStorage.removeItem("horarioPendienteEnvio");
+        console.log("Horario semanal pendiente enviado al Gateway");
+      }
+    });
+  }
 
 });
 
@@ -575,139 +676,52 @@ function actualizarBarrasRSSI(rssi){
 
 
 function enviarHorario() {
+  // Guardar primero lo que este visible para el dia seleccionado.
+  guardarDiaVisibleEnMemoria();
 
-  const rangos = [];
+  // Validar los siete dias antes de enviar el conjunto completo.
+  const semanaValidada = {};
+  let totalHorarios = 0;
 
-  // RANGO 1
-  const horaOn = document.getElementById("horaOn").value;
-  const horaOff = document.getElementById("horaOff").value;
-
-  if (horaOn && horaOff) {
-
-    rangos.push({
-      on: horaOn,
-      off: horaOff
-    });
-
-  }
-
-  // RANGOS EXTRA
-  const horasOn =
-    document.querySelectorAll(".horaOnExtra");
-
-  const horasOff =
-    document.querySelectorAll(".horaOffExtra");
-
-  for (let i = 0; i < horasOn.length; i++) {
-
-    if (
-      horasOn[i].value &&
-      horasOff[i].value
-    ) {
-
-      rangos.push({
-        on: horasOn[i].value,
-        off: horasOff[i].value
-      });
-
-    }
-
-  }
-
-if (rangos.length === 0) {
-  alert("Debe ingresar al menos un horario");
-  return;
-}
-
-
-// =====================================================
-// VALIDACIÓN DE HORARIOS
-// =====================================================
-
-for (let i = 0; i < rangos.length; i++) {
-
-  const inicio =
-    rangos[i].on.split(":");
-
-  const fin =
-    rangos[i].off.split(":");
-
-  const minutosInicio =
-    parseInt(inicio[0]) * 60 +
-    parseInt(inicio[1]);
-
-  const minutosFin =
-    parseInt(fin[0]) * 60 +
-    parseInt(fin[1]);
-
-
-  // 1️⃣ ENCENDIDO DEBE SER MENOR QUE APAGADO
-
-  if (minutosInicio >= minutosFin) {
-
-    alert(
-      `⚠️ Error en el Rango ${i + 1}:\n\n` +
-      `La hora de encendido debe ser menor ` +
-      `que la hora de apagado.`
-    );
-
-    return;
-  }
-
-
-  // 2️⃣ COMPROBAR TRASLAPAMIENTO CON EL RANGO ANTERIOR
-
-  if (i > 0) {
-
-    const finAnterior =
-      rangos[i - 1].off.split(":");
-
-    const minutosFinAnterior =
-      parseInt(finAnterior[0]) * 60 +
-      parseInt(finAnterior[1]);
-
-
-    if (minutosInicio < minutosFinAnterior) {
-
-      alert(
-        `⚠️ Los rangos se traslapan.\n\n` +
-        `El Rango ${i} termina a las ` +
-        `${rangos[i - 1].off}, pero el ` +
-        `Rango ${i + 1} comienza a las ` +
-        `${rangos[i].on}.\n\n` +
-        `El Rango ${i + 1} debe comenzar ` +
-        `a las ${rangos[i - 1].off} o después.`
-      );
-
+  for (const dia of DIAS_SEMANA) {
+    const resultado = validarRangosDia(horariosSemana[dia.key], dia.label);
+    if (!resultado.valido) {
+      alert(resultado.mensaje);
       return;
     }
+    semanaValidada[dia.key] = resultado.rangos;
+    totalHorarios += resultado.rangos.length;
   }
+
+  if (totalHorarios === 0) {
+    const confirmarVacio = confirm(
+      "No hay ningun horario configurado en la semana. " +
+      "Si guardas, se borrara la programacion semanal y, en modo Horario, la bomba permanecera apagada. ¿Deseas continuar?"
+    );
+    if (!confirmarVacio) return;
+  }
+
+  const json = JSON.stringify(semanaValidada);
+  localStorage.setItem("horariosSemana", json);
+
+  // Enviar con QoS 1. Si no hay MQTT, queda pendiente para el proximo enlace.
+  if (client.connected) {
+    client.publish("bomba/horario", json, { qos: 1 }, function (error) {
+      if (error) {
+        localStorage.setItem("horarioPendienteEnvio", "true");
+        alert("El horario quedo guardado en este telefono, pero no se pudo confirmar el envio. Se intentara nuevamente al reconectar.");
+      } else {
+        localStorage.removeItem("horarioPendienteEnvio");
+        alert("✅ Programacion semanal guardada y enviada al Gateway.");
+      }
+    });
+  } else {
+    localStorage.setItem("horarioPendienteEnvio", "true");
+    alert("✅ Programacion semanal guardada en este telefono. Se enviara al Gateway cuando MQTT se conecte.");
+  }
+
+  console.log("Programacion semanal enviada:", semanaValidada);
 }
-
-
-// =====================================================
-// SI TODO ESTÁ CORRECTO, GUARDAR Y ENVIAR
-// =====================================================
-
-const data = {
-  rangos: rangos
-};
-
-const json = JSON.stringify(data);
-
-console.log("Horario guardado:");
-console.log(json);
-
-// 💾 Guardar en el navegador
-localStorage.setItem("horariosBomba", json);
-
-// 📡 Enviar al ESP32
-client.publish("bomba/horario", json);
-
-alert("✅ Horarios guardados correctamente.");
-
-}
-  
 
 function setActiveButton(id) {
 
@@ -771,161 +785,197 @@ function actualizarModoUI() {
 
 
   
-  function verificarInputHorario() {
-
-  // RANGO 1
-  const horaOn = document.getElementById("horaOn");
-  const horaOff = document.getElementById("horaOff");
-
-  if (horaOn && horaOn.value) {
-    horaOn.classList.add("input-filled");
-  } else if (horaOn) {
-    horaOn.classList.remove("input-filled");
-  }
-
-  if (horaOff && horaOff.value) {
-    horaOff.classList.add("input-filled");
-  } else if (horaOff) {
-    horaOff.classList.remove("input-filled");
-  }
-
-  // RANGOS EXTRA
-  document.querySelectorAll(".horaOnExtra").forEach(input => {
-
-    if (input.value) {
-      input.classList.add("input-filled");
-    } else {
-      input.classList.remove("input-filled");
-    }
-
-  });
-
-  document.querySelectorAll(".horaOffExtra").forEach(input => {
-
-    if (input.value) {
-      input.classList.add("input-filled");
-    } else {
-      input.classList.remove("input-filled");
-    }
-
-  });
-
+function crearSemanaVacia() {
+  const semana = {};
+  for (const dia of DIAS_SEMANA) semana[dia.key] = [];
+  return semana;
 }
 
-  
-let totalRangos = 1;
+function seleccionarDia(dia) {
+  if (!horariosSemana[dia]) return;
+
+  guardarDiaVisibleEnMemoria();
+  diaSeleccionado = dia;
+  renderizarDiaSeleccionado();
+}
+
+function actualizarSelectorDias() {
+  for (const dia of DIAS_SEMANA) {
+    const boton = document.getElementById(`dia-${dia.key}`);
+    if (!boton) continue;
+    boton.classList.toggle("active-day", dia.key === diaSeleccionado);
+  }
+
+  const diaActual = DIAS_SEMANA.find(d => d.key === diaSeleccionado);
+  document.getElementById("diaSeleccionadoTexto").innerText = diaActual ? diaActual.label : "";
+}
+
+function guardarDiaVisibleEnMemoria() {
+  const entradasOn = document.querySelectorAll(".horaOn");
+  const entradasOff = document.querySelectorAll(".horaOff");
+  const rangos = [];
+
+  for (let i = 0; i < entradasOn.length; i++) {
+    rangos.push({
+      on: entradasOn[i].value || "",
+      off: entradasOff[i].value || ""
+    });
+  }
+
+  horariosSemana[diaSeleccionado] = rangos;
+}
+
+function renderizarDiaSeleccionado() {
+  const contenedor = document.getElementById("rangosExtras");
+  if (!contenedor) return;
+
+  const rangos = horariosSemana[diaSeleccionado] || [];
+  const rangosParaMostrar = rangos.length ? rangos : [{ on: "", off: "" }];
+  contenedor.innerHTML = "";
+
+  rangosParaMostrar.forEach((rango, indice) => {
+    const numero = indice + 1;
+    const fila = document.createElement("div");
+    fila.className = "row inputs-row rango-item";
+
+    const grupoOn = document.createElement("div");
+    grupoOn.className = "input-group";
+    const labelOn = document.createElement("label");
+    labelOn.textContent = `Hora Encendido ${numero}`;
+    const inputOn = document.createElement("input");
+    inputOn.type = "time";
+    inputOn.className = "horaOn";
+    inputOn.value = /^([01]\d|2[0-3]):[0-5]\d$/.test(rango.on || "") ? rango.on : "";
+    inputOn.addEventListener("change", verificarInputHorario);
+    grupoOn.append(labelOn, inputOn);
+
+    const grupoOff = document.createElement("div");
+    grupoOff.className = "input-group";
+    const labelOff = document.createElement("label");
+    labelOff.textContent = `Hora Apagado ${numero}`;
+    const inputOff = document.createElement("input");
+    inputOff.type = "time";
+    inputOff.className = "horaOff";
+    inputOff.value = /^([01]\d|2[0-3]):[0-5]\d$/.test(rango.off || "") ? rango.off : "";
+    inputOff.addEventListener("change", verificarInputHorario);
+    grupoOff.append(labelOff, inputOff);
+
+    fila.append(grupoOn, grupoOff);
+    contenedor.appendChild(fila);
+  });
+
+  totalRangos = rangosParaMostrar.length;
+  actualizarSelectorDias();
+  verificarInputHorario();
+}
 
 function agregarRango() {
+  guardarDiaVisibleEnMemoria();
 
-  if(totalRangos >= 5){
-    alert("Máximo 5 rangos");
+  if (horariosSemana[diaSeleccionado].length >= 5) {
+    alert("Maximo 5 rangos por dia");
     return;
   }
 
-  totalRangos++;
-
-  const contenedor =
-    document.getElementById("rangosExtras");
-
-  const nuevo =
-    document.createElement("div");
-
-  nuevo.className = "rango-extra";
-
-  nuevo.innerHTML = `
-    <div class="row inputs-row">
-
-      <div class="input-group">
-        <label>Hora Encendido ${totalRangos}</label>
-        <input type="time"
-          class="horaOnExtra"
-          onchange="verificarInputHorario()">
-      </div>
-
-      <div class="input-group">
-        <label>Hora Apagado ${totalRangos}</label>
-        <input type="time"
-          class="horaOffExtra"
-          onchange="verificarInputHorario()">
-      </div>
-
-    </div>
-  `;
-
-  contenedor.appendChild(nuevo);
+  horariosSemana[diaSeleccionado].push({ on: "", off: "" });
+  renderizarDiaSeleccionado();
 }
 
+function validarRangosDia(rangos, nombreDia) {
+  const rangosCompletos = [];
+  let finAnterior = -1;
 
-// ⬇️ PEGAR AQUÍ
-function cargarHorariosGuardados() {
+  for (let i = 0; i < rangos.length; i++) {
+    const on = (rangos[i].on || "").trim();
+    const off = (rangos[i].off || "").trim();
 
-  const horariosGuardados =
-    localStorage.getItem("horariosBomba");
+    // Un par completamente vacio no representa un horario.
+    if (!on && !off) continue;
 
-  if (!horariosGuardados) {
-    return;
+    if (!on || !off) {
+      return {
+        valido: false,
+        mensaje: `⚠️ ${nombreDia}, rango ${i + 1}: debes completar ambas horas.`
+      };
+    }
+
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(on) ||
+        !/^([01]\d|2[0-3]):[0-5]\d$/.test(off)) {
+      return { valido: false, mensaje: `⚠️ ${nombreDia}, rango ${i + 1}: formato de hora invalido.` };
+    }
+
+    const [horaOn, minutoOn] = on.split(":").map(Number);
+    const [horaOff, minutoOff] = off.split(":").map(Number);
+    const inicio = horaOn * 60 + minutoOn;
+    const fin = horaOff * 60 + minutoOff;
+
+    if (inicio >= fin) {
+      return {
+        valido: false,
+        mensaje: `⚠️ ${nombreDia}, rango ${i + 1}: la hora de encendido debe ser menor que la de apagado.`
+      };
+    }
+
+    if (finAnterior >= 0 && inicio < finAnterior) {
+      return {
+        valido: false,
+        mensaje: `⚠️ ${nombreDia}: los rangos deben estar en orden cronologico y no traslaparse. Revisa el rango ${i + 1}.`
+      };
+    }
+
+    rangosCompletos.push({ on, off });
+    finAnterior = fin;
   }
+
+  if (rangosCompletos.length > 5) {
+    return { valido: false, mensaje: `⚠️ ${nombreDia}: el maximo es de 5 rangos.` };
+  }
+
+  return { valido: true, rangos: rangosCompletos };
+}
+
+function verificarInputHorario() {
+  document.querySelectorAll(".horaOn, .horaOff").forEach(input => {
+    input.classList.toggle("input-filled", Boolean(input.value));
+  });
+}
+
+function cargarHorariosGuardados() {
+  const semanaGuardada = localStorage.getItem("horariosSemana");
+  const horarioAnterior = localStorage.getItem("horariosBomba");
+
+  horariosSemana = crearSemanaVacia();
 
   try {
-
-    const data =
-      JSON.parse(horariosGuardados);
-
-    if (!data.rangos || data.rangos.length === 0) {
-      return;
+    if (semanaGuardada) {
+      const data = JSON.parse(semanaGuardada);
+      for (const dia of DIAS_SEMANA) {
+        if (Array.isArray(data[dia.key])) {
+          horariosSemana[dia.key] = data[dia.key]
+            .slice(0, 5)
+            .map(r => ({ on: r.on || "", off: r.off || "" }));
+        }
+      }
+    } else if (horarioAnterior) {
+      // Migrar el formato anterior {rangos:[...]} copiandolo a cada dia,
+      // ya que antes el mismo horario se aplicaba todos los dias.
+      const dataAnterior = JSON.parse(horarioAnterior);
+      if (Array.isArray(dataAnterior.rangos)) {
+        for (const dia of DIAS_SEMANA) {
+          horariosSemana[dia.key] = dataAnterior.rangos
+            .slice(0, 5)
+            .map(r => ({ on: r.on || "", off: r.off || "" }));
+        }
+        localStorage.setItem("horariosSemana", JSON.stringify(horariosSemana));
+        console.log("Horario diario anterior migrado a los siete dias");
+      }
     }
-
-    const contenedor =
-      document.getElementById("rangosExtras");
-
-    contenedor.innerHTML = "";
-
-    totalRangos = 1;
-
-    // RANGO 1
-    if (data.rangos[0]) {
-
-      document.getElementById("horaOn").value =
-        data.rangos[0].on;
-
-      document.getElementById("horaOff").value =
-        data.rangos[0].off;
-    }
-
-    // RANGOS 2, 3, 4 y 5
-    for (let i = 1; i < data.rangos.length; i++) {
-
-      agregarRango();
-
-      const horasOn =
-        document.querySelectorAll(".horaOnExtra");
-
-      const horasOff =
-        document.querySelectorAll(".horaOffExtra");
-
-      const indice = horasOn.length - 1;
-
-      horasOn[indice].value =
-        data.rangos[i].on;
-
-      horasOff[indice].value =
-        data.rangos[i].off;
-    }
-
-    verificarInputHorario();
-
-    console.log("Horarios restaurados:");
-    console.log(data);
-
   } catch (error) {
-
-    console.error(
-      "Error al cargar horarios:",
-      error
-    );
+    console.error("Error al recuperar los horarios semanales:", error);
+    horariosSemana = crearSemanaVacia();
   }
-}
-  
-  
 
+  renderizarDiaSeleccionado();
+  console.log("Horarios semanales cargados:", horariosSemana);
+}
 </script>
