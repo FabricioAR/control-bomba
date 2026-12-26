@@ -591,9 +591,9 @@ client.on("message", function (topic, message) {
     const rssi = data.rssi;
     const inicio = data.inicio;
 
-    // Conservar el estado fisico reportado por el Gateway.
+    // Conservar el estado fisico reportado por el Gateway para los
+    // indicadores de estado; no cambiar el color de los botones de mando.
     ultimoEstadoBomba = estado;
-    actualizarIndicadorManual();
 
     // Guardar el timestamp de encendido
     inicioBomba = inicio;
@@ -638,6 +638,7 @@ function encender() {
 
   pingTime = Date.now();
   client.publish("bomba/control", "ON");
+  setActiveButton("onBtn");
   localStorage.setItem("estadoManual", "on");
 }
 
@@ -646,6 +647,7 @@ function apagar() {
 
   pingTime = Date.now();
   client.publish("bomba/control", "OFF");
+  setActiveButton("offBtn");
   localStorage.setItem("estadoManual", "off");
 }
 
@@ -808,6 +810,10 @@ function actualizarModoUI() {
     if (offBtn) {
       offBtn.classList.remove("disabled-btn", "manual-control-neutral");
     }
+    // Al volver a Manual, ambos botones comienzan neutros.
+    // Solo se resaltara el boton cuando el usuario emita una nueva orden.
+    if (onBtn) onBtn.classList.remove("active-btn");
+    if (offBtn) offBtn.classList.remove("active-btn");
     if (controlesHorario) {
       controlesHorario.classList.add("disabled-section");
       controlesHorario.querySelectorAll("button, input").forEach(el => el.disabled = true);
@@ -816,20 +822,6 @@ function actualizarModoUI() {
   }
 }
 
-function actualizarIndicadorManual() {
-  const onBtn = document.getElementById("onBtn");
-  const offBtn = document.getElementById("offBtn");
-  if (!onBtn || !offBtn || modoAutomaticoUI) return;
-
-  onBtn.classList.remove("active-btn");
-  offBtn.classList.remove("active-btn");
-
-  if (ultimoEstadoBomba === "ON") onBtn.classList.add("active-btn");
-  if (ultimoEstadoBomba === "OFF") offBtn.classList.add("active-btn");
-}
-
-
-  
 
 
   
