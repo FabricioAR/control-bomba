@@ -360,13 +360,6 @@ button {
 
   <h1>⚙ Panel de Control Bomba</h1>
 
-  <div class="row" style="margin-top: 4px;">
-    <button id="activarNotificacionesBtn" type="button" class="save-btn" style="margin: 4px 0; background: #455a64;" onclick="activarNotificaciones()">
-      🔔 Activar notificaciones
-    </button>
-  </div>
-  <div class="subtext" id="estadoNotificaciones" style="margin-bottom: 10px;">Notificaciones desactivadas</div>
-
   <div class="row">
     <div>
       Conectado a MQTT
@@ -409,10 +402,10 @@ button {
     <div class="day-selector" id="diasSemana">
       <button type="button" class="day-btn" id="dia-lunes" onclick="seleccionarDia('lunes')">Lunes</button>
       <button type="button" class="day-btn" id="dia-martes" onclick="seleccionarDia('martes')">Martes</button>
-      <button type="button" class="day-btn" id="dia-miercoles" onclick="seleccionarDia('miercoles')">Miércoles</button>
+      <button type="button" class="day-btn" id="dia-miercoles" onclick="seleccionarDia('miercoles')">Miercoles</button>
       <button type="button" class="day-btn" id="dia-jueves" onclick="seleccionarDia('jueves')">Jueves</button>
       <button type="button" class="day-btn" id="dia-viernes" onclick="seleccionarDia('viernes')">Viernes</button>
-      <button type="button" class="day-btn" id="dia-sabado" onclick="seleccionarDia('sabado')">Sábado</button>
+      <button type="button" class="day-btn" id="dia-sabado" onclick="seleccionarDia('sabado')">Sabado</button>
       <button type="button" class="day-btn" id="dia-domingo" onclick="seleccionarDia('domingo')">Domingo</button>
     </div>
 
@@ -457,102 +450,6 @@ let inicioBomba = 0;
 
 let modoAutomaticoUI = true;
 let ultimoEstadoBomba = null; // Se actualiza con la telemetria real recibida por MQTT.
-let registroNotificaciones = null;
-
-function actualizarTextoNotificaciones(texto) {
-  const elemento = document.getElementById("estadoNotificaciones");
-  if (elemento) elemento.textContent = texto;
-}
-
-async function prepararServiceWorker() {
-  if (!("serviceWorker" in navigator)) {
-    actualizarTextoNotificaciones("Este navegador no admite notificaciones en segundo plano.");
-    return null;
-  }
-  try {
-    registroNotificaciones = await navigator.serviceWorker.register("./sw.js");
-    await navigator.serviceWorker.ready;
-    return registroNotificaciones;
-  } catch (error) {
-    console.error("No se pudo registrar el Service Worker:", error);
-    actualizarTextoNotificaciones("No se pudo preparar el servicio de notificaciones.");
-    return null;
-  }
-}
-
-async function activarNotificaciones() {
-  if (!("Notification" in window)) {
-    actualizarTextoNotificaciones("Este navegador no admite notificaciones.");
-    return;
-  }
-  if (!window.isSecureContext) {
-    actualizarTextoNotificaciones("Las notificaciones requieren HTTPS.");
-    return;
-  }
-
-  try {
-    const permiso = await Notification.requestPermission();
-    if (permiso !== "granted") {
-      actualizarTextoNotificaciones(permiso === "denied"
-        ? "Permiso bloqueado. Habilítalo en la configuración del navegador."
-        : "No se concedió permiso para las notificaciones.");
-      return;
-    }
-
-    const registro = await prepararServiceWorker();
-    if (!registro) return;
-
-    actualizarTextoNotificaciones("Notificaciones activadas. Se avisará cuando cambie el estado confirmado de la bomba.");
-    const boton = document.getElementById("activarNotificacionesBtn");
-    if (boton) {
-      boton.textContent = "🔔 Notificaciones activadas";
-      boton.style.background = "#2e7d32";
-    }
-  } catch (error) {
-    console.error("Error al activar notificaciones:", error);
-    actualizarTextoNotificaciones("Ocurrió un error al activar las notificaciones.");
-  }
-}
-
-async function mostrarNotificacionEstado(estado) {
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
-  if (!registroNotificaciones) {
-    registroNotificaciones = await prepararServiceWorker();
-  }
-  if (!registroNotificaciones) return;
-
-  const encendida = estado === "ON";
-  try {
-    await registroNotificaciones.showNotification(
-      encendida ? "Bomba encendida" : "Bomba apagada",
-      {
-        body: encendida
-          ? "El Gateway confirmó que la bomba está encendida."
-          : "El Gateway confirmó que la bomba está apagada.",
-        tag: "bomba-estado-" + Date.now(),
-        data: { url: "./" }
-      }
-    );
-  } catch (error) {
-    console.error("No se pudo mostrar la notificación:", error);
-  }
-}
-
-// Si el usuario ya concedió el permiso anteriormente, preparar el Service Worker.
-if ("Notification" in window && Notification.permission === "granted") {
-  prepararServiceWorker().then((registro) => {
-    if (registro) {
-      actualizarTextoNotificaciones("Notificaciones activadas.");
-      const boton = document.getElementById("activarNotificacionesBtn");
-      if (boton) {
-        boton.textContent = "🔔 Notificaciones activadas";
-        boton.style.background = "#2e7d32";
-      }
-    }
-  });
-} else if ("Notification" in window && Notification.permission === "denied") {
-  actualizarTextoNotificaciones("Permiso bloqueado en el navegador.");
-}
 
 const DIAS_SEMANA = [
   { key: "lunes", label: "Lunes" },
@@ -694,20 +591,9 @@ client.on("message", function (topic, message) {
     const rssi = data.rssi;
     const inicio = data.inicio;
 
-    // Notificar solo cambios confirmados por el Gateway, no la primera
-    // telemetria recibida ni las ordenes manuales enviadas desde la app.
-    const estadoAnterior = ultimoEstadoBomba;
-
     // Conservar el estado fisico reportado por el Gateway para los
     // indicadores de estado; no cambiar el color de los botones de mando.
     ultimoEstadoBomba = estado;
-
-    // Notificar únicamente cambios confirmados mientras la app está en modo Horario.
-    // En Manual se actualiza la interfaz, pero no se generan notificaciones.
-    if (modoAutomaticoUI && estadoAnterior !== null && estado !== estadoAnterior &&
-        (estado === "ON" || estado === "OFF")) {
-      mostrarNotificacionEstado(estado);
-    }
 
     // Guardar el timestamp de encendido
     inicioBomba = inicio;
